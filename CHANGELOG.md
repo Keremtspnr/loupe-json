@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+### Added
+- Export to Excel (⇧⌘E or the toolbar button). Pick the file name and folder, export the whole document or the selected array, and choose between keeping nested objects as JSON text or turning them into their own columns. The sheet has a bold, frozen header row with filters. Long numbers such as IDs are kept as text so no digits are lost.
+
+### Changed
+- Copy Value copies strings without their surrounding quotes and with escapes like `\n` and `\u00e7` decoded. Copy Key decodes escapes too.
+
 ## 0.1.1 — 2026-10-22
 
 ### Fixed

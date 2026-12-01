@@ -1,4 +1,5 @@
 import AppKit
+import UniformTypeIdentifiers
 @preconcurrency import JsonCore
 
 /// One window showing one jsonDocument.
@@ -36,6 +37,8 @@ final class DocumentWindowController: NSWindowController, NSWindowDelegate,
     private let progressLabel = NSTextField(labelWithString: "")
     private let progressBar = NSProgressIndicator()
     private let cancelButton = NSButton(title: "Cancel", target: nil, action: nil)
+    private let exportButton = NSButton(title: "Export to Excel", target: nil, action: nil)
+    private var exportToken: CancelToken?
     private let emptyLabel = NSTextField(labelWithString:
         "Open a JSON file (⌘O), drop one here,\nor open from the clipboard (⇧⌘V)")
     private lazy var renderer = RowRenderer(font: preferences.font)
@@ -111,6 +114,14 @@ final class DocumentWindowController: NSWindowController, NSWindowDelegate,
         resultLabel.font = .monospacedDigitSystemFont(ofSize: 12, weight: .regular)
         let toolbar = ColorView(Palette.barBackground)
         let toolbarStack = row([fontSize, spacer(6), searchField, previous, next, spacer(6), caseLabel, caseSwitch, spacer(6), resultLabel])
+        exportButton.image = NSImage(systemSymbolName: "tablecells", accessibilityDescription: nil)
+        exportButton.imagePosition = .imageLeading
+        exportButton.bezelStyle = .texturedRounded
+        exportButton.toolTip = "Export to Excel (⇧⌘E)"
+        exportButton.target = self
+        exportButton.action = #selector(exportToExcel(_:))
+        exportButton.isEnabled = false
+        toolbarStack.addView(exportButton, in: .trailing)
 
         let column = NSTableColumn(identifier: NSUserInterfaceItemIdentifier("main"))
         column.resizingMask = .autoresizingMask
@@ -355,6 +366,7 @@ final class DocumentWindowController: NSWindowController, NSWindowDelegate,
         sizeLabel.stringValue = "Size: \(size)\(items)"
         loadLabel.stringValue = "Load: \(Int((loadTime * 1000).rounded()).formatted()) ms"
 
+        exportButton.isEnabled = true
         if outline.numberOfRows > 0 { outline.selectRowIndexes([0], byExtendingSelection: false) }
         window?.makeFirstResponder(outline)
         if !searchField.stringValue.isEmpty { searchAction(nil) }
@@ -368,6 +380,8 @@ final class DocumentWindowController: NSWindowController, NSWindowDelegate,
         clearSearch()
         jsonDocument = nil
         displayRoot = nil
+        exportToken = nil
+        exportButton.isEnabled = false
         outline.reloadData()
         emptyLabel.isHidden = false
         for label in [formatLabel, sizeLabel, pathLabel, loadLabel] { label.stringValue = "" }
@@ -607,12 +621,12 @@ final class DocumentWindowController: NSWindowController, NSWindowDelegate,
             alert.addButton(withTitle: "Cancel")
             guard alert.runModal() == .alertFirstButtonReturn else { return }
         }
-        setPasteboard(doc.valueText(r))
+        setPasteboard(doc.plainValueText(r))
     }
 
     @objc func copyKey(_ sender: Any?) {
         guard let doc = jsonDocument, let node = targetNode, node.role == .value, node.record.hasName else { return NSSound.beep() }
-        setPasteboard(doc.keyText(node.record, limit: Int.max))
+        setPasteboard(doc.plainKeyText(node.record))
     }
 
     @objc func copyPath(_ sender: Any?) {
@@ -637,6 +651,8 @@ final class DocumentWindowController: NSWindowController, NSWindowDelegate,
             return sourceURL != nil
         case #selector(expandSelected(_:)), #selector(collapseAll(_:)):
             return jsonDocument != nil
+        case #selector(exportToExcel(_:)):
+            return jsonDocument != nil && exportToken == nil
         default:
             return true
         }
@@ -788,6 +804,134 @@ final class DocumentWindowController: NSWindowController, NSWindowDelegate,
         navigationToken?.cancel()
         NotificationCenter.default.removeObserver(self)
         onClose?()
+    }
+}
+
+// MARK: - Export to Excel
+
+extension DocumentWindowController {
+    @objc func exportToExcel(_ sender: Any?) {
+        guard let doc = jsonDocument, let window, exportToken == nil else { return NSSound.beep() }
+
+        // Offer the selected array or object as the rows source.
+        var selection: NodeRecord?
+        var selectionPath: String?
+        var selectionKey: String?
+        if let node = selectedNode, node.role == .value, node.record.isContainer {
+            selection = node.record
+            selectionPath = doc.path(of: node)
+            if node.record.hasName { selectionKey = doc.plainKeyText(node.record) }
+        }
+        let options = ExportOptionsView(selectionPath: selectionPath,
+                                        preferSelection: selection?.kind == .array)
+
+        let base = baseName(of: doc.name)
+        func suggestedName() -> String {
+            guard options.usesSelection, let selectionKey, !selectionKey.isEmpty else { return base + ".xlsx" }
+            return "\(base)-\(selectionKey).xlsx"
+        }
+
+        let panel = NSSavePanel()
+        panel.title = "Export to Excel"
+        panel.prompt = "Export"
+        panel.nameFieldLabel = "File name:"
+        panel.allowedContentTypes = [UTType(filenameExtension: "xlsx") ?? .data]
+        panel.canSelectHiddenExtension = true
+        panel.isExtensionHidden = false
+        if let directory = sourceURL?.deletingLastPathComponent() { panel.directoryURL = directory }
+        panel.nameFieldStringValue = suggestedName()
+        panel.accessoryView = options
+        var lastSuggestion = panel.nameFieldStringValue
+        options.onSourceChange = { [weak panel] in
+            guard let panel else { return }
+            // Follow the source only while the user has not typed their own name.
+            if panel.nameFieldStringValue == lastSuggestion {
+                lastSuggestion = suggestedName()
+                panel.nameFieldStringValue = lastSuggestion
+            }
+        }
+
+        panel.beginSheetModal(for: window) { [weak self] response in
+            guard response == .OK, let url = panel.url, let self else { return }
+            let source: TableExport.Source = options.usesSelection && selection != nil ? .value(selection!) : .document
+            self.runExport(TableExport(document: doc, source: source, layout: options.layout), to: url)
+        }
+    }
+
+    private func baseName(of name: String) -> String {
+        let stem = (name as NSString).deletingPathExtension
+        return stem.isEmpty ? "export" : stem
+    }
+
+    private func runExport(_ export: TableExport, to url: URL) {
+        let token = beginBusy("Exporting…")
+        exportToken = token
+        exportButton.isEnabled = false
+        let sheetName = url.deletingPathExtension().lastPathComponent
+
+        workQueue.async { [weak self] in
+            let result: Result<TableExport.Summary, Error>
+            do {
+                // Write next to the destination first so a failed export never leaves
+                // a broken file behind or destroys the old one.
+                let fileManager = FileManager.default
+                let scratch = try fileManager.url(for: .itemReplacementDirectory, in: .userDomainMask,
+                                                  appropriateFor: url, create: true)
+                defer { try? fileManager.removeItem(at: scratch) }
+                let temporary = scratch.appendingPathComponent(url.lastPathComponent)
+                let summary = try export.writeXlsx(to: temporary, sheetName: sheetName, cancel: token) { fraction in
+                    DispatchQueue.main.async { self?.setProgress(fraction) }
+                }
+                if fileManager.fileExists(atPath: url.path) {
+                    _ = try fileManager.replaceItemAt(url, withItemAt: temporary)
+                } else {
+                    try fileManager.moveItem(at: temporary, to: url)
+                }
+                result = .success(summary)
+            } catch {
+                result = .failure(error)
+            }
+            DispatchQueue.main.async {
+                guard let self else { return }
+                self.endBusy(token)
+                guard self.exportToken === token else { return }
+                self.exportToken = nil
+                self.exportButton.isEnabled = self.jsonDocument != nil
+                switch result {
+                case .success(let summary):
+                    self.exportFinished(summary, url: url)
+                case .failure(let error):
+                    if !(error is CancelledError), !token.isCancelled { self.present(error) }
+                }
+            }
+        }
+    }
+
+    private func exportFinished(_ summary: TableExport.Summary, url: URL) {
+        guard let window else { return }
+        let alert = NSAlert()
+        alert.messageText = "Exported \(url.lastPathComponent)"
+        var lines = ["\(summary.rows.formatted()) rows, \(summary.columns.formatted()) columns."]
+        if summary.droppedRows > 0 {
+            lines.append("\(summary.droppedRows.formatted()) rows were left out: Excel sheets hold at most 1,048,576 rows.")
+        }
+        if summary.droppedColumns > 0 {
+            lines.append("\(summary.droppedColumns.formatted()) columns were left out: Excel sheets hold at most 16,384 columns.")
+        }
+        if summary.truncatedCells > 0 {
+            lines.append("\(summary.truncatedCells.formatted()) long values were cut to Excel's 32,767-character limit.")
+        }
+        alert.informativeText = lines.joined(separator: "\n")
+        alert.addButton(withTitle: "Open")
+        alert.addButton(withTitle: "Show in Finder")
+        alert.addButton(withTitle: "Done")
+        alert.beginSheetModal(for: window) { response in
+            switch response {
+            case .alertFirstButtonReturn: NSWorkspace.shared.open(url)
+            case .alertSecondButtonReturn: NSWorkspace.shared.activateFileViewerSelecting([url])
+            default: break
+            }
+        }
     }
 }
 

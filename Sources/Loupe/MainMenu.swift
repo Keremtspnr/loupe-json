@@ -20,6 +20,8 @@ enum MainMenu {
             item("Open from Clipboard", #selector(AppDelegate.openFromClipboard(_:)), "v", [.command, .shift]),
             item("Reload", #selector(DocumentWindowController.reloadDocument(_:)), "r"),
             .separator(),
+            item("Export to Excel…", #selector(DocumentWindowController.exportToExcel(_:)), "e", [.command, .shift]),
+            .separator(),
             item("Close", #selector(NSWindow.performClose(_:)), "w"),
         ])
 

@@ -32,7 +32,8 @@ looks at the part of the tree you actually open.
 - **Readable tree**: syntax colors, tree guide lines, and item counts and sizes for every object and array
 - **Light and dark themes**: follows macOS, or pick one under *View → Appearance*
 - **Adjustable text size**: ⌘+ / ⌘− / ⌘0, remembered between launches
-- **Copy anything**: a value, a key, or its JSONPath (`$.orders[42].customer.email`)
+- **Copy anything**: a value, a key, or its JSONPath (`$.orders[42].customer.email`). Strings are copied as plain text, without quotes
+- **Export to Excel**: save the whole document or the selected array as an `.xlsx` file, either with nested objects kept as JSON or turned into columns (`customer.name`, `customer.city`)
 - **Forgiving parser**: single quotes, unquoted keys, trailing commas and truncated files open without crashing
 - **Native and small**: Swift and AppKit, a single universal binary for Apple silicon and Intel, no Electron
 
@@ -59,6 +60,7 @@ Open a file with ⌘O, drop it on the window, or paste JSON from the clipboard w
 |---|---|
 | Open file / open from clipboard | ⌘O / ⇧⌘V |
 | Reload file | ⌘R |
+| Export to Excel | ⇧⌘E |
 | Find / next match / previous match | ⌘F / ⌘G / ⇧⌘G |
 | Copy value / key / JSONPath | ⌘C / ⌥⌘C / ⇧⌘C |
 | Bigger / smaller / default text | ⌘+ / ⌘− / ⌘0 |
