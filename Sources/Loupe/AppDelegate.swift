@@ -21,6 +21,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             urls.forEach(open)
         }
         NSApp.activate(ignoringOtherApps: true)
+        UpdateChecker.shared.checkInBackgroundIfDue()
     }
 
     func application(_ sender: NSApplication, open urls: [URL]) {
@@ -82,10 +83,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             return preferences.fontSize > Preferences.fontSizeRange.lowerBound
         case #selector(resetFontSize(_:)):
             return preferences.fontSize != Preferences.defaultFontSize
+        case #selector(toggleAutomaticUpdateChecks(_:)):
+            menuItem.state = UpdateChecker.shared.checksAutomatically ? .on : .off
         default:
             break
         }
         return true
+    }
+
+    // MARK: Updates
+
+    @objc func checkForUpdates(_ sender: Any?) {
+        UpdateChecker.shared.checkNow()
+    }
+
+    @objc func toggleAutomaticUpdateChecks(_ sender: Any?) {
+        UpdateChecker.shared.checksAutomatically.toggle()
     }
 
     @objc func openFromClipboard(_ sender: Any?) {

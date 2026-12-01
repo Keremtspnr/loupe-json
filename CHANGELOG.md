@@ -1,9 +1,10 @@
 # Changelog
 
-## Unreleased
+## 0.2.0 — 2026-12-01
 
 ### Added
 - Export to Excel (⇧⌘E or the toolbar button). Pick the file name and folder, export the whole document or the selected array, and choose between keeping nested objects as JSON text or turning them into their own columns. The sheet has a bold, frozen header row with filters. Long numbers such as IDs are kept as text so no digits are lost.
+- Update check: Loupe looks for a newer release on GitHub at most once a day and offers to download it. *Loupe → Check for Updates…* checks right away, and automatic checks can be turned off in the same menu.
 
 ### Changed
 - Copy Value copies strings without their surrounding quotes and with escapes like `\n` and `\u00e7` decoded. Copy Key decodes escapes too.

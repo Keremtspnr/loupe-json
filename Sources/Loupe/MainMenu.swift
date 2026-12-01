@@ -7,6 +7,8 @@ enum MainMenu {
 
         main.addSubmenu("Loupe", [
             item("About Loupe", #selector(NSApplication.orderFrontStandardAboutPanel(_:))),
+            item("Check for Updates…", #selector(AppDelegate.checkForUpdates(_:))),
+            item("Check for Updates Automatically", #selector(AppDelegate.toggleAutomaticUpdateChecks(_:))),
             .separator(),
             item("Hide Loupe", #selector(NSApplication.hide(_:)), "h"),
             item("Hide Others", #selector(NSApplication.hideOtherApplications(_:)), "h", [.command, .option]),

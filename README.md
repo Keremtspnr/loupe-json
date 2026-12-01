@@ -35,6 +35,7 @@ looks at the part of the tree you actually open.
 - **Copy anything**: a value, a key, or its JSONPath (`$.orders[42].customer.email`). Strings are copied as plain text, without quotes
 - **Export to Excel**: save the whole document or the selected array as an `.xlsx` file, either with nested objects kept as JSON or turned into columns (`customer.name`, `customer.city`)
 - **Forgiving parser**: single quotes, unquoted keys, trailing commas and truncated files open without crashing
+- **Update notices**: tells you when a new version is out (at most one check a day, can be turned off)
 - **Native and small**: Swift and AppKit, a single universal binary for Apple silicon and Intel, no Electron
 
 ## Install
